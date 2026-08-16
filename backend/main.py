@@ -2,7 +2,6 @@ from dotenv import load_dotenv
 import os
 dotenv_path = os.path.join(os.path.dirname(__file__), "..", ".env")
 load_dotenv(dotenv_path=dotenv_path)
-print("DEBUG CHECK - HF_TOKEN loaded:", os.getenv("HF_TOKEN"))
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
