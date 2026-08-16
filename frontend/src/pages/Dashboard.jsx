@@ -47,6 +47,10 @@ export default function Dashboard({ user, onUpdateUser, onLogout , onViewHistory
   const [loading, setLoading] = useState(false);
   const [resultData, setResultData] = useState(null);
 
+  // Safe fallbacks for XP values to prevent undefined comparisons
+  const beginnerXp = user.beginner_xp ?? 0;
+  const intermediateXp = user.intermediate_xp ?? 0;
+
   const handleFetchRandomSentence = async () => {
     setResultData(null);
     try {
@@ -59,7 +63,16 @@ export default function Dashboard({ user, onUpdateUser, onLogout , onViewHistory
   };
 
   const handleTierChange = (tier) => {
-    setSelectedTier(tier);
+    const isUnlocked = 
+      tier === "Beginner" || 
+      (tier === "Intermediate" && beginnerXp >= 500) || 
+      (tier === "Advanced" && intermediateXp >= 1200);
+
+    if (isUnlocked) {
+      setSelectedTier(tier);
+    } else {
+      alert("This tier is locked! Earn more XP in lower tiers to unlock it.");
+    }
     setCurrentSentenceIndex(0);
     setFetchedSentence(""); // Reset dynamic sentence on tier switch
     setResultData(null);
@@ -116,100 +129,112 @@ export default function Dashboard({ user, onUpdateUser, onLogout , onViewHistory
   };
 
   return (
-    <div style={{ fontFamily: "sans-serif", maxWidth: "650px", margin: "40px auto", padding: "20px", textAlign: "center" }}>
+    <div style={{ fontFamily: "sans-serif", maxWidth: "700px", width: "92%", margin: "20px auto", padding: "10px", boxSizing: "border-box" }}>
       
       {/* Topmost user navigation header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#f8f9fa", padding: "12px 20px", borderRadius: "10px", marginBottom: "20px", border: "1px solid #e9ecef" }}>
-        <div style={{ textAlign: "left" }}>
-          <span style={{ fontWeight: "bold", color: "#2c3e50", fontSize: "15px" }}>👤 {user.username}</span>
-          <span style={{ marginLeft: "15px", fontSize: "13px", background: "#e2e8f0", padding: "3px 10px", borderRadius: "12px", color: "#4a5568", fontWeight: "600" }}>⭐ XP: {user.xp}</span>
-          <span style={{ marginLeft: "10px", fontSize: "13px", background: "#dbeafe", padding: "3px 10px", borderRadius: "12px", color: "#1e40af", fontWeight: "600" }}>🏆 Tier: {user.current_tier}</span>
+      <div style={{ 
+        display: "flex", 
+        flexWrap: "wrap", 
+        justifyContent: "space-between", 
+        alignItems: "center", 
+        gap: "10px",
+        background: "#f8f9fa", 
+        padding: "12px 16px", 
+        borderRadius: "10px", 
+        marginBottom: "20px", 
+        border: "1px solid #e9ecef" 
+      }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px", textAlign: "left" }}>
+          <span style={{ fontWeight: "bold", color: "#2c3e50", fontSize: "14px" }}>👤 {user.username}</span>
+          <span style={{ fontSize: "12px", background: "#e2e8f0", padding: "3px 8px", borderRadius: "12px", color: "#4a5568", fontWeight: "600" }}>⭐ XP: {user.xp}</span>
+          <span style={{ fontSize: "12px", background: "#dbeafe", padding: "3px 8px", borderRadius: "12px", color: "#1e40af", fontWeight: "600" }}>🏆 {user.current_tier}</span>
         </div>
-        {/* actions in the header  */}
         
+        <div style={{ display: "flex", gap: "6px" }}>
           <button 
             onClick={onViewHistory}
-            style={{ background: "#8b5cf6", color: "white", border: "none", padding: "8px 12px", borderRadius: "6px", cursor: "pointer", fontSize: "12px", fontWeight: "bold", marginRight: "8px" }}
+            style={{ background: "#8b5cf6", color: "white", border: "none", padding: "6px 10px", borderRadius: "6px", cursor: "pointer", fontSize: "12px", fontWeight: "bold" }}
           >
-            History Log
+            History
           </button>
-        <button 
-          onClick={onLogout}
-          style={{ background: "#ef4444", color: "white", border: "none", padding: "8px 14px", borderRadius: "6px", cursor: "pointer", fontSize: "12px", fontWeight: "bold" }}
-        >
-          Log Out
-        </button>
+          <button 
+            onClick={onLogout}
+            style={{ background: "#ef4444", color: "white", border: "none", padding: "6px 10px", borderRadius: "6px", cursor: "pointer", fontSize: "12px", fontWeight: "bold" }}
+          >
+            Logout
+          </button>
+        </div>
       </div>
 
-      <h1>🗣️ PronouncePath Dashboard</h1>
       
-      {/* Tier Selector Navigation with Exact XP Milestones */}
-      <div style={{ display: "flex", justifyContent: "center", gap: "10px", margin: "20px 0" }}>
+      <h1 style={{ color: "#1e293b", fontSize: "clamp(22px, 4vw, 32px)", margin: "10px 0 20px 0" }}>🗣️ PronouncePath Dashboard</h1>
+      
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "8px", margin: "20px 0" }}>
         {Object.keys(tiers).map((tier) => {
           const isUnlocked = 
             tier === "Beginner" || 
-            (tier === "Intermediate" && user.beginner_xp >= 500) || 
-            (tier === "Advanced" && user.intermediate_xp >= 1200);
+            (tier === "Intermediate" && beginnerXp >= 500) || 
+            (tier === "Advanced" && intermediateXp >= 1200);
 
           return (
             <button
               key={tier}
-              onClick={() => isUnlocked && handleTierChange(tier)}
-              disabled={!isUnlocked}
+              onClick={() => handleTierChange(tier)}
               style={{
-                padding: "8px 16px",
+                padding: "8px 14px",
                 borderRadius: "20px",
                 border: "none",
                 cursor: isUnlocked ? "pointer" : "not-allowed",
                 fontWeight: "bold",
+                fontSize: "13px",
                 backgroundColor: selectedTier === tier ? "#2563eb" : isUnlocked ? "#f1f5f9" : "#e2e8f0",
-                color: selectedTier === tier ? "white" : isUnlocked ? "#475569" : "#94a3b8"
+                color: selectedTier === tier ? "white" : isUnlocked ? "#475569" : "#94a3b8",
+                transition: "all 0.2s"
               }}
             >
-              {tier} {!isUnlocked && (tier === "Intermediate" ? `🔒 (${user.beginner_xp}/500 XP)` : `🔒 (${user.intermediate_xp}/1200 XP)`)}
+              {tier} {!isUnlocked && (tier === "Intermediate" ? `🔒 (${beginnerXp}/500)` : `🔒 (${intermediateXp}/1200)`)}
             </button>
           );
         })}
       </div>
 
-      {/* Target Phrase Box & Randomizer Button */}
-      <div style={{ background: "#f8f9fa", padding: "20px", borderRadius: "10px", margin: "20px 0", border: "1px solid #e9ecef", textAlign: "left" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-          <p style={{ fontSize: "14px", color: "#64748b", margin: "0" }}>
+      
+      <div style={{ background: "#f8f9fa", padding: "16px", borderRadius: "10px", margin: "20px 0", border: "1px solid #e9ecef", textAlign: "left" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "8px" }}>
+          <p style={{ fontSize: "13px", color: "#64748b", margin: "0" }}>
             {fetchedSentence ? "Random Sentence:" : `Practice Sentence (${currentSentenceIndex + 1} of ${tiers[selectedTier].length}):`}
           </p>
           <button
             onClick={handleFetchRandomSentence}
-            style={{ background: "#8b5cf6", color: "white", border: "none", padding: "6px 12px", borderRadius: "6px", cursor: "pointer", fontSize: "12px", fontWeight: "bold" }}
+            style={{ background: "#8b5cf6", color: "white", border: "none", padding: "5px 10px", borderRadius: "6px", cursor: "pointer", fontSize: "11px", fontWeight: "bold" }}
           >
             🎲 Fetch Random Sentence
           </button>
         </div>
-        <p style={{ fontSize: "20px", fontWeight: "bold", color: "#1e293b", margin: "0" }}>{targetSentence}</p>
+        <p style={{ fontSize: "clamp(16px, 3vw, 20px)", fontWeight: "bold", color: "#1e293b", margin: "0", wordBreak: "break-word" }}>{targetSentence}</p>
       </div>
 
-      {/* to record - start/end */}
+      {/* Recording & Controls */}
       <div style={{ margin: "20px 0", display: "flex", flexDirection: "column", alignItems: "center", gap: "12px" }}>
         {!recording ? (
           <button 
             onClick={startRecording} 
             disabled={loading}
-            style={{ background: "#dc2626", color: "white", padding: "12px 24px", border: "none", borderRadius: "8px", fontSize: "16px", cursor: "pointer", fontWeight: "bold", width: "240px" }}
+            style={{ background: "#dc2626", color: "white", padding: "12px 20px", border: "none", borderRadius: "8px", fontSize: "15px", cursor: "pointer", fontWeight: "bold", width: "100%", maxWidth: "260px" }}
           >
             🔴 Start Recording
           </button>
         ) : (
           <button 
             onClick={stopRecording} 
-            style={{ background: "#1e293b", color: "white", padding: "12px 24px", border: "none", borderRadius: "8px", fontSize: "16px", cursor: "pointer", fontWeight: "bold", width: "240px" }}
+            style={{ background: "#1e293b", color: "white", padding: "12px 20px", border: "none", borderRadius: "8px", fontSize: "15px", cursor: "pointer", fontWeight: "bold", width: "100%", maxWidth: "260px" }}
           >
             ⏹️ Stop Recording
           </button>
         )}
 
-        {/* Audio Playback */}
         {audioBlob && !recording && (
-          <div style={{ width: "240px", textAlign: "center" }}>
+          <div style={{ width: "100%", maxWidth: "260px", textAlign: "center" }}>
             <p style={{ fontSize: "12px", color: "#64748b", margin: "0 0 4px 0" }}>Review your recording:</p>
             <AudioPlayer blob={audioBlob} />
           </div>
@@ -221,13 +246,14 @@ export default function Dashboard({ user, onUpdateUser, onLogout , onViewHistory
           style={{ 
             background: (!audioBlob || recording || loading) ? "#cbd5e0" : "#16a34a", 
             color: "white", 
-            padding: "12px 24px", 
+            padding: "12px 20px", 
             border: "none", 
             borderRadius: "8px", 
-            fontSize: "16px", 
+            fontSize: "15px", 
             cursor: (!audioBlob || recording || loading) ? "not-allowed" : "pointer", 
             fontWeight: "bold",
-            width: "240px"
+            width: "100%",
+            maxWidth: "260px"
           }}
         >
           {loading ? "Analyzing Phonemes..." : "✨ Evaluate Pronunciation"}
@@ -237,10 +263,10 @@ export default function Dashboard({ user, onUpdateUser, onLogout , onViewHistory
       {/* Results Display Area */}
       <div style={{ minHeight: "150px" }}>
         {resultData && resultData.overall_score !== undefined && (
-          <div style={{ marginTop: "20px", textAlign: "left", background: "#fff", border: "1.5px solid #e2e8f0", padding: "20px", borderRadius: "10px" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div style={{ marginTop: "20px", textAlign: "left", background: "#fff", border: "1.5px solid #e2e8f0", padding: "16px", borderRadius: "10px", boxSizing: "border-box" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
               <div>
-                <h3>Score: <span style={{ color: resultData.overall_score > 70 ? "#16a34a" : "#dc2626" }}>{resultData.overall_score}%</span></h3>
+                <h3 style={{ margin: "0 0 4px 0" }}>Score: <span style={{ color: resultData.overall_score > 70 ? "#16a34a" : "#dc2626" }}>{resultData.overall_score}%</span></h3>
                 <p style={{ fontSize: "12px", color: "#64748b", margin: "0" }}>Duration: {resultData.duration_seconds}s</p>
               </div>
               <button 
@@ -251,15 +277,15 @@ export default function Dashboard({ user, onUpdateUser, onLogout , onViewHistory
               </button>
             </div>
 
-            <p style={{ margin: "10px 0", color: "#334155" }}><strong>Feedback:</strong> {resultData.feedback}</p>
-            <p style={{ margin: "15px 0 5px 0" }}><strong>Phonetic Word Breakdown:</strong></p>
+            <p style={{ margin: "10px 0", color: "#334155", fontSize: "14px" }}><strong>Feedback:</strong> {resultData.feedback}</p>
+            <p style={{ margin: "15px 0 5px 0", fontSize: "14px" }}><strong>Phonetic Word Breakdown:</strong></p>
             
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginTop: "10px" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "10px" }}>
               {resultData.word_breakdown && resultData.word_breakdown.map((item, index) => (
                 <div 
                   key={index} 
                   style={{
-                    padding: "10px 14px",
+                    padding: "8px 12px",
                     borderRadius: "8px",
                     color: "white",
                     backgroundColor: item.status === "green" ? "#16a34a" : "#dc2626",
@@ -267,11 +293,12 @@ export default function Dashboard({ user, onUpdateUser, onLogout , onViewHistory
                     display: "flex",
                     flexDirection: "column",
                     alignItems: "flex-start",
-                    minWidth: "110px",
+                    flex: "1 1 110px",
+                    boxSizing: "border-box",
                     boxShadow: "0 2px 4px rgba(0,0,0,0.05)"
                   }}
                 >
-                  <span style={{ fontSize: "16px" }}>{item.word}</span>
+                  <span style={{ fontSize: "15px" }}>{item.word}</span>
                   <span style={{ fontSize: "11px", fontWeight: "normal", opacity: 0.9, marginTop: "4px" }}>
                     Target: [{item.target_ipa}]
                   </span>

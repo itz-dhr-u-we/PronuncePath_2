@@ -27,7 +27,10 @@ export default function AuthPage({ onLoginSuccess }) {
         onLoginSuccess({
           username: response.data.username,
           current_tier: response.data.current_tier,
-          xp: response.data.xp
+          xp: response.data.xp,
+          beginner_xp: response.data.beginner_xp ?? 0,
+          intermediate_xp: response.data.intermediate_xp ?? 0,
+          advanced_xp: response.data.advanced_xp ?? 0
         });
       }
     } catch (err) {
@@ -36,9 +39,24 @@ export default function AuthPage({ onLoginSuccess }) {
   };
 
   return (
-    <div style={{ fontFamily: "sans-serif", maxWidth: "420px", margin: "100px auto", padding: "40px", textAlign: "center", background: "#ffffff", borderRadius: "16px", boxShadow: "0 10px 25px rgba(0,0,0,0.08)", border: "1px solid #e2e8f0" }}>
-      <h1 style={{ color: "#1e293b", marginBottom: "8px" }}>🗣️ PronouncePath</h1>
-      <p style={{ color: "#64748b", fontSize: "14px", marginBottom: "30px" }}>Sign in to track your pronunciation journey</p>
+    <div style={{ 
+      fontFamily: "sans-serif", 
+      maxWidth: "420px", 
+      width: "90%", 
+      margin: "60px auto", 
+      padding: "30px 24px", 
+      textAlign: "center", 
+      background: "#ffffff", 
+      borderRadius: "16px", 
+      boxShadow: "0 10px 25px rgba(0,0,0,0.08)", 
+      border: "1px solid #e2e8f0",
+      boxSizing: "border-box" 
+    }}>
+      
+      <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginBottom: "24px" }}>
+        <h1 style={{ color: "#1e293b", fontSize: "clamp(24px, 5vw, 30px)", margin: "0" }}>🗣️ PronouncePath</h1>
+        <p style={{ color: "#64748b", fontSize: "14px", margin: "0" }}>Sign in to track your pronunciation journey</p>
+      </div>
 
       {/* Tab Switcher */}
       <div style={{ display: "flex", marginBottom: "24px", background: "#f1f5f9", borderRadius: "8px", padding: "4px" }}>
