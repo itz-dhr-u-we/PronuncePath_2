@@ -1,8 +1,8 @@
-// eslint-disable-next-line no-unused-vars
+/* eslint-disable no-unused-vars */
 import React, { useState, useMemo } from "react";
 import axios from "axios";
 import { useAudioRecorder } from "../hooks/useAudioRecorder";
-
+import api from "../api"
 const tiers = {
   Beginner: [
     "What is great for the goose is great for the gander.",
@@ -54,7 +54,7 @@ export default function Dashboard({ user, onUpdateUser, onLogout , onViewHistory
   const handleFetchRandomSentence = async () => {
     setResultData(null);
     try {
-      const response = await axios.get(`http://127.0.0.1:8000/get-random-sentence?tier=${selectedTier}`);
+      const response = await api.get(`/get-random-sentence?tier=${selectedTier}`);
       setFetchedSentence(response.data.sentence);
     } catch (err) {
       console.error("Failed to fetch random sentence:", err);
@@ -94,14 +94,14 @@ export default function Dashboard({ user, onUpdateUser, onLogout , onViewHistory
 
     try {
       // Evaluate pronunciation
-      const response = await axios.post("http://127.0.0.1:8000/evaluate-speech", formData, {
+      const response = await api.post("/evaluate-speech", formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
       setResultData(response.data);
 
       // Calculate earned XP and update backend database progress with current tier
       const earnedXp = Math.round(response.data.overall_score);
-      const progResponse = await axios.post("http://127.0.0.1:8000/update-progress", {
+      const progResponse = await api.post("/update-progress", {
         username: user.username,
         tier: selectedTier,
         earned_xp: earnedXp,

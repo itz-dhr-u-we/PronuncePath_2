@@ -1,7 +1,7 @@
-// eslint-disable-next-line no-unused-vars
+/* eslint-disable no-unused-vars */
 import React, { useState, useEffect } from "react";
 import axios from "axios";
-
+import api from "../api"
 export default function History({ user, onBackToDashboard }) {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -9,7 +9,7 @@ export default function History({ user, onBackToDashboard }) {
   useEffect(() => {
     const fetchHistory = async () => {
       try {
-        const response = await axios.get(`http://127.0.0.1:8000/history/${user.username}`);
+        const response = await api.get(`/history/${user.username}`);
         setHistory(response.data);
       } catch (err) {
         console.error("Failed to fetch attempt history:", err);
