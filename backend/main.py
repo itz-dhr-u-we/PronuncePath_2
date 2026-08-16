@@ -25,7 +25,19 @@ from typing import Optional
 
 # Initialize FastAPI App
 app = FastAPI(title="PronouncePath API", version="1.0")
+import nltk
 
+# Automatically download required NLTK data packages on startup
+try:
+    nltk.data.find('taggers/averaged_perceptron_tagger_eng')
+except LookupError:
+    nltk.download('averaged_perceptron_tagger_eng')
+
+try:
+    nltk.data.find('tokenizers/punkt')
+except LookupError:
+    nltk.download('punkt')
+    
 # Setup CORS
 app.add_middleware(
     CORSMiddleware,
