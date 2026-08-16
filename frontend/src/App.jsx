@@ -1,8 +1,10 @@
-// eslint-disable-next-line no-unused-vars
+/* eslint-disable no-unused-vars */
+
 import React, { useState } from "react";
 import AuthPage from "./pages/AuthPage";
 import Dashboard from "./pages/Dashboard";
 import History from "./pages/History";
+import api from "./api"
 
 function App() {
   const [user, setUser] = useState(null); // null means logged out

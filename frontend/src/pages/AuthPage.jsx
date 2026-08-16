@@ -1,6 +1,8 @@
-// eslint-disable-next-line no-unused-vars
+/* eslint-disable no-unused-vars */
+
 import React, { useState } from "react";
 import axios from "axios";
+import api from "../api";
 
 export default function AuthPage({ onLoginSuccess }) {
   const [authMode, setAuthMode] = useState("login"); // "login" or "signup"
@@ -11,10 +13,10 @@ export default function AuthPage({ onLoginSuccess }) {
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
     setAuthError("");
-    const endpoint = authMode === "signup" ? "http://127.0.0.1:8000/signup" : "http://127.0.0.1:8000/login";
+    const endpoint = authMode === "signup" ? "/signup" : "/login";
     
     try {
-      const response = await axios.post(endpoint, {
+      const response = await api.post(endpoint, {
         username: authUsername,
         password: authPassword
       });
