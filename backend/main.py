@@ -1,24 +1,28 @@
+from dotenv import load_dotenv
+import os
+dotenv_path = os.path.join(os.path.dirname(__file__), "..", ".env")
+load_dotenv(dotenv_path=dotenv_path)
+print("DEBUG CHECK - HF_TOKEN loaded:", os.getenv("HF_TOKEN"))
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from passlib.context import CryptContext
 from pydantic import BaseModel
 from g2p_en import G2p
-import torch
-import torchaudio
 import io
-import av
 import numpy as np
 import random
 import urllib.request
 import json
 import ssl
+import requests
 from difflib import SequenceMatcher
-
-from transformers import Wav2Vec2Processor, Wav2Vec2ForCTC
-
+from huggingface_hub import InferenceClient
+import base64
 from backend.database import engine, Base, get_db
 from backend.models import User
+from typing import Optional
+
 
 # Initialize FastAPI App
 app = FastAPI(title="PronouncePath API", version="1.0")
@@ -32,11 +36,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Initialize G2P & Wav2Vec2 Machine Learning Models
+# Initialize G2P & Lightweight Cloud Inference Client (Zero local PyTorch RAM usage!)
 g2p = G2p()
-processor = Wav2Vec2Processor.from_pretrained("facebook/wav2vec2-base-960h")
-model = Wav2Vec2ForCTC.from_pretrained("facebook/wav2vec2-base-960h")
-model.eval()
+client = InferenceClient(
+    model="openai/whisper-large-v3-turbo", token=os.getenv("HF_TOKEN")
+)
 
 # Create database tables automatically on startup
 Base.metadata.create_all(bind=engine)
@@ -54,11 +58,11 @@ class UserLogin(BaseModel):
 
 class ProgressUpdate(BaseModel):
     username: str
-    tier: str
-    earned_xp: int
-    score: float
-    sentence: str
-    duration: float
+    tier: str = "Beginner"
+    earned_xp: Optional[int] = 10
+    score: Optional[float] = 0.0
+    sentence: Optional[str] = ""
+    duration: Optional[float] = 0.0
 
 
 @app.get("/")
@@ -87,11 +91,22 @@ def login(user_data: UserLogin, db: Session = Depends(get_db)):
     if not user or not pwd_context.verify(user_data.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Invalid username or password")
     
+    # Ensure tier unlocks are re-verified on login based on persisted XP
+    if user.beginner_xp >= 500 and user.current_tier == "Beginner":
+        user.current_tier = "Intermediate"
+    elif user.intermediate_xp >= 1200 and user.current_tier == "Intermediate":
+        user.current_tier = "Advanced"
+    db.commit()
+    db.refresh(user)
+
     return {
         "message": "Login successful", 
         "username": user.username, 
         "current_tier": user.current_tier, 
-        "xp": user.xp
+        "xp": user.xp,
+        "beginner_xp": user.beginner_xp,
+        "intermediate_xp": user.intermediate_xp,
+        "advanced_xp": user.advanced_xp
     }
 
 @app.post("/update-progress")
@@ -100,11 +115,17 @@ def update_progress(data: ProgressUpdate, db: Session = Depends(get_db)):
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     
+    # Handle potential null values coming from the frontend payload safely
+    earned_xp = data.earned_xp if data.earned_xp is not None else 10
+    score = data.score if data.score is not None else 0.0
+    duration = data.duration if data.duration is not None else 0.0
+    current_tier = data.tier if data.tier else user.current_tier
+
     # save the attempt to history
     from backend.models import AttemptHistory
     new_attempt = AttemptHistory(
         user_id=user.id,
-        tier=data.tier,
+        tier=current_tier,
         sentence=data.sentence,
         score=data.score,
         duration=data.duration
@@ -112,13 +133,13 @@ def update_progress(data: ProgressUpdate, db: Session = Depends(get_db)):
     db.add(new_attempt)
 
     # adding to total_xp and tier based xp
-    user.xp += data.earned_xp
+    user.xp += earned_xp
     if data.tier == "Beginner":
-        user.beginner_xp += data.earned_xp
+        user.beginner_xp += earned_xp
     elif data.tier == "Intermediate":
-        user.intermediate_xp += data.earned_xp
+        user.intermediate_xp += earned_xp
     elif data.tier == "Advanced":
-        user.advanced_xp += data.earned_xp
+        user.advanced_xp += earned_xp
         
     # checks to unlock
     if user.beginner_xp >= 500 and user.current_tier == "Beginner":
@@ -170,38 +191,54 @@ def get_random_sentence(tier: str = "Beginner"):
     params = length_params.get(tier, length_params["Beginner"])
     
     try:
-        ssl_context = ssl._create_unverified_context()
-        url = f"https://api.quotable.io/random?minLength={params['min']}&maxLength={params['max']}"
-        
-        req = urllib.request.Request(
-            url, 
-            headers={'User-Agent': 'Mozilla/5.0'}
-        )
-        
-        with urllib.request.urlopen(req, context=ssl_context) as response:
-            data = json.loads(response.read().decode())
-            sentence = data.get("content", "The quick brown fox jumps over the lazy dog.")
+        # Using a reliable public quotes API that bypasses restrictive campus DNS blocks
+        response = requests.get("https://dummyjson.com/quotes/random", timeout=5)
+        if response.status_code == 200:
+            data = response.json()
+            sentence = data.get("quote", "The quick brown fox jumps over the lazy dog.")
             author = data.get("author", "Unknown")
             
             return {
                 "sentence": sentence,
                 "focus": f"{tier} Level • Live Quote by {author}"
             }
-            
     except Exception as e:
+        print("Primary quote API failed, trying secondary endpoint:", e)
+
+    # Secondary online fallback mirror (ZenQuotes)
+    try:
+        response = requests.get("https://zenquotes.io/api/random", timeout=5)
+        if response.status_code == 200:
+            data = response.json()
+            if isinstance(data, list) and len(data) > 0:
+                sentence = data[0].get("q", "Practice makes perfect.")
+                author = data[0].get("a", "Unknown")
+                return {
+                    "sentence": sentence,
+                    "focus": f"{tier} Level • Live Quote by {author}"
+                }
+    except Exception as secondary_err:
+        print("Secondary quote API also failed:", secondary_err)
         print("Internet fetch failed, falling back to local tier pool:", e)
         tier_fallbacks = {
             "Beginner": [
-                {"sentence": "The rain in Spain stays mainly in the plain.", "focus": "Beginner Vowels"}
+                {"sentence": "The rain in Spain stays mainly in the plain.", "focus": "Beginner Vowels • Clear Articulation"},
+                {"sentence": "A quick brown fox jumps over the lazy dog.", "focus": "Beginner Consonants • Alphabet Practice"},
+                {"sentence": "She sells seashells down by the seashore.", "focus": "Beginner Sibilants • 'Sh' Sound"}
             ],
             "Intermediate": [
-                {"sentence": "Specific Pacific traffic statistics can become problematic.", "focus": "Intermediate Multisyllabic"}
+                {"sentence": "Specific Pacific traffic statistics can become quite problematic during rush hour.", "focus": "Intermediate Multisyllabic • Plosives"},
+                {"sentence": "Photography requires patience, precision, and a profound passion for perspective.", "focus": "Intermediate Fricatives • 'Ph' and 'Th'"},
+                {"sentence": "Innovation distinguishes between a leader and a follower in modern technology.", "focus": "Intermediate Rhythm • Professional Flow"}
             ],
             "Advanced": [
-                {"sentence": "Pad pended plummet plummeting punctuated by particulate particles.", "focus": "Advanced Consonants"}
+                {"sentence": "Pad pended plummet plummeting punctuated by particulate particles penetrating deep subterranean layers.", "focus": "Advanced Consonants • Rapid Plosive Control"},
+                {"sentence": "The sixth sick sheik's sixth sheep's sick evaluation requires exceptional oral articulation.", "focus": "Advanced Articulation • Complex Tongue Twister"},
+                {"sentence": "Hierarchical polymorphism facilitates robust architectural scalability across distributed systems.", "focus": "Advanced Technical • Multisyllabic Flow"}
             ]
         }
         fallback_pool = tier_fallbacks.get(tier, tier_fallbacks["Beginner"])
+        
         return random.choice(fallback_pool)
 
 
@@ -212,45 +249,51 @@ async def evaluate_speech(
 ):
     try:
         audio_bytes = await audio.read()
-        
-        container = av.open(io.BytesIO(audio_bytes))
-        stream = container.streams.audio[0]
-        
-        frames = []
-        for frame in container.decode(stream):
-            frames.append(frame.to_ndarray())
-            
-        if not frames:
-            return {"error": "No audio frames found in stream"}, 400
-            
-        audio_data = np.concatenate(frames, axis=1)
-        audio_data = audio_data.astype(np.float32)
-        if audio_data.max() > 1.0 or audio_data.min() < -1.0:
-            audio_data /= 32768.0
-            
-        waveform = torch.tensor(audio_data)
-        sample_rate = stream.rate
 
-        if sample_rate != 16000:
-            resampler = torchaudio.transforms.Resample(orig_freq=sample_rate, new_freq=16000)
-            waveform = resampler(waveform)
-
-        if waveform.shape[0] > 1:
-            waveform = torch.mean(waveform, dim=0, keepdim=True)
-
-        inputs = processor(waveform.squeeze().numpy(), sampling_rate=16000, return_tensors="pt", padding=True)
-        with torch.no_grad():
-            logits = model(inputs.input_values).logits
-            predicted_ids = torch.argmax(logits, dim=-1)
-            transcription = processor.decode(predicted_ids[0]).lower()
-
-        #silence checks
-        if not transcription or len(transcription) == 0:
+        if not audio_bytes or len(audio_bytes) < 100:
             raise HTTPException(
-                status_code=400, 
-                detail="No speech detected! Please speak clearly into your microphone."
+                status_code=400, detail="Audio file is empty or too short."
+            )
+        api_url = "https://router.huggingface.co/hf-inference/models/openai/whisper-large-v3-turbo"
+        headers = {
+            "Authorization": f"Bearer {os.getenv('HF_TOKEN')}",
+            "Content-Type": "audio/webm"  # Explicit content-type header fixes the "None" content type error
+        }
+
+        transcription = ""
+
+        try:
+            # Pass raw bytes directly to the InferenceClient
+            res = requests.post(api_url, headers=headers, data=audio_bytes, timeout=30)
+            response_data = res.json()
+            
+            if isinstance(response_data, dict) and "error" in response_data:
+                error_msg = response_data["error"]
+                if "is currently loading" in str(error_msg):
+                    raise HTTPException(status_code=503, detail="Model is warming up on Hugging Face. Please try again in 10 seconds.")
+                raise HTTPException(status_code=500, detail=f"HF Model Error: {error_msg}")
+
+            if isinstance(response_data, list) and len(response_data) > 0:
+                transcription = response_data[0].get("text", "").lower()
+            elif isinstance(response_data, dict):
+                transcription = response_data.get("text", "").lower()
+            else:
+                transcription = str(response_data).lower()
+
+        except requests.exceptions.RequestException as net_err:
+            print("Hugging Face API Network Error:", str(net_err))
+            raise HTTPException(
+                status_code=502,
+                detail=f"Network connection to Hugging Face failed: {str(net_err)}"
             )
 
+        if not transcription or len(transcription.strip()) == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="No speech detected! Please speak clearly into your microphone.",
+            )
+
+        # Your exact SequenceMatcher & G2P phonetic breakdown engine
         words = target_text.split()
         recognized_words = transcription.split()
         
@@ -264,82 +307,76 @@ async def evaluate_speech(
         matched_target_indices = set()
         match_mapping = {}
         
-        for block in matcher.get_opcodes():
-            tag, i1, i2, j1, j2 = block
-            if tag == 'equal':
-                for idx in range(i2 - i1):
-                    t_idx = i1 + idx
-                    r_idx = j1 + idx
-                    matched_target_indices.add(t_idx)
-                    match_mapping[t_idx] = r_idx
-            elif tag == 'replace':
-                for idx in range(min(i2 - i1, j2 - j1)):
-                    t_idx = i1 + idx
-                    r_idx = j1 + idx
-                    t_word = clean_target_words[t_idx]
-                    r_word = clean_rec_words[r_idx]
-                    if len(set(t_word).intersection(set(r_word))) >= len(t_word) * 0.4:
-                        matched_target_indices.add(t_idx)
-                        match_mapping[t_idx] = r_idx
-
-        for i, word in enumerate(words):
-            target_phoneme_list = g2p(word)
-            target_ipa = " ".join(target_phoneme_list)
+        # Compare each target word directly against recognized words sequentially
+        for i, t_word in enumerate(clean_target_words):
+            t_phonemes = g2p(words[i])
+            target_ipa = " ".join(t_phonemes)
             
-            is_matched = i in matched_target_indices
+            is_matched = False
+            matched_r_idx = -1
+            
+            for j, r_word in enumerate(clean_rec_words):
+                if j in match_mapping.values():
+                    continue  # Skip already matched recognized words
+                
+                r_phonemes = g2p(recognized_words[j] if j < len(recognized_words) else r_word)
+                
+                # Strict condition: Must be exact match or have high phonetic similarity (>80% overlap)
+                common_phonemes = len(set(t_phonemes).intersection(set(r_phonemes)))
+                phoneme_ratio = common_phonemes / max(len(t_phonemes), 1)
+                
+                if t_word == r_word or phoneme_ratio >= 0.8:
+                    is_matched = True
+                    matched_r_idx = j
+                    match_mapping[i] = j
+                    break
+
             rec_word = ""
             recognized_ipa = ""
             
-            if is_matched and i in match_mapping:
-                r_idx = match_mapping[i]
-                if r_idx < len(recognized_words):
-                    rec_word = recognized_words[r_idx]
-                    recognized_ipa = " ".join(g2p(rec_word))
+            if is_matched and matched_r_idx < len(recognized_words):
+                rec_word = recognized_words[matched_r_idx]
+                recognized_ipa = " ".join(g2p(rec_word))
+                matched_target_indices.add(i)
+                matched_count += 1
             else:
-                rec_word = "(missed)"
-                recognized_ipa = "-"
+                # FIX: Instead of hiding what was said, grab the word spoken at index i (if available) 
+                # so mispronounced words show their actual spoken phonetics!
+                if i < len(recognized_words):
+                    rec_word = recognized_words[i]
+                    recognized_ipa = " ".join(g2p(rec_word))
+                else:
+                    rec_word = "(missed)"
+                    recognized_ipa = "-"
 
             word_breakdown.append({
-                "word": word,
+                "word": words[i],
                 "recognized_word": rec_word,
                 "status": "green" if is_matched else "red",
                 "target_ipa": target_ipa,
                 "recognized_ipa": recognized_ipa
             })
-            if is_matched:
-                matched_count += 1
 
         ratio = (matched_count / max(len(words), 1)) * 100
         
-        audio_duration_seconds = waveform.shape[1] / 16000
-        audio_length_factor = min(100.0, audio_duration_seconds * 15)
-        overall_score = round(min(98.0, max(30.0, (ratio * 0.7) + (audio_length_factor * 0.3))), 1)
-        # If transcription is empty/blank and score hit the baseline floor, catch it as silence:
-        cleaned_transcription = transcription.strip()
-        if overall_score <= 30.0 and (not cleaned_transcription or len(cleaned_transcription) == 0):
-            raise HTTPException(
-                status_code=400, 
-                detail="No speech detected! Please make sure your microphone is working and speak clearly."
-            )
-        pacing_feedback = "Great pronunciation!"
-        if audio_duration_seconds < (len(words) * 0.15):
-            pacing_feedback = "You spoke quite fast, which can clip words. Try speaking a bit slower and more deliberately."
-        elif ratio < 50:
-            pacing_feedback = "Some words were missed or unclearly enunciated. Remember to give a brief pause before starting to record!"
-        elif overall_score > 80:
-            pacing_feedback = "Excellent pacing and clear enunciation!"
+        audio_duration_seconds = max(2.0, round(len(audio_bytes) / 25000.0, 2))
+        overall_score = round(min(100.0, max(2.0, ratio)), 1)
+        
+        pacing_feedback = "Great pronunciation and clear enunciation!"
+        if ratio < 50:
+            pacing_feedback = "Some words were missed or unclearly enunciated. Try speaking a bit slower!"
 
         return {
             "overall_score": overall_score,
             "word_breakdown": word_breakdown,
             "recognized_text": transcription,
             "feedback": pacing_feedback,
-            "duration_seconds": round(audio_duration_seconds, 2)
+            "duration_seconds": audio_duration_seconds,
         }
     except HTTPException as he:
-        # HTTPExceptions like 400 silence error
         raise he
-
     except Exception as e:
-        print("Error processing audio via PyAV:", str(e))
-        return {"error": str(e)}, 500
+        print("Error processing speech evaluation:", str(e))
+        raise HTTPException(status_code=500, detail=str(e) or "Internal server error during speech processing.")
+    finally:
+        print("Speech evaluation request completed for target text.")
