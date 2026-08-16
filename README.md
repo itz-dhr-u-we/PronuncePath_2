@@ -17,3 +17,6 @@ PronouncePath is a full-stack gamified web application designed to help users im
 2. Frontend: React, Axios, HTML5 MediaRecorder API, CSS Grid/Flexbox
 
 ---
+
+# Note:
+Because this is hosted on a free-tier cloud instance, the backend may take up to 30 seconds to wake up on the very first request if it has been inactive.
