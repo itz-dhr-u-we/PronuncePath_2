@@ -9,3 +9,4 @@ requests
 g2p-en==2.1.0
 huggingface_hub
 numpy
+psycopg2-binary
